@@ -7,14 +7,12 @@ import {
   createOfflineReflectionForTrait,
   evaluateOfflineSafety,
   searchOfflineTraits,
-  TRAIT_TYPES,
 } from "@/lib/offline-guidance";
 import type {
   ChatApiResult,
   ChatMessage,
   Conversation,
   TraitExplanation,
-  TraitReflection,
   TraitType,
 } from "@/lib/types";
 import {
@@ -22,18 +20,18 @@ import {
   friendlyFailure,
   OFFLINE_FALLBACK_CODES,
 } from "@/lib/failure-guidance";
-import { speechTextForMessage } from "@/lib/speech";
+import { useReadAloud } from "@/hooks/use-read-aloud";
+import { ReadAloudButton } from "@/components/chat/read-aloud-button";
+import { TraitReflectionCard } from "@/components/chat/trait-reflection-card";
+import { OfflineTraitBrowser } from "@/components/chat/offline-trait-browser";
 import {
   BookIcon,
   CloseIcon,
   LeafIcon,
   MenuIcon,
-  PauseIcon,
-  PlayIcon,
   PlusIcon,
   SendIcon,
   SparkIcon,
-  SpeakerIcon,
 } from "@/components/icons";
 
 type ApiError = { error?: { code?: string; message?: string; requestId?: string } };
@@ -62,139 +60,6 @@ function readableDate(iso: string): string {
 
 function MessageContent({ content }: { content: string }) {
   return <>{content.split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}</>;
-}
-
-function typeLabel(type: TraitReflection["type"]): string {
-  return type.charAt(0).toUpperCase() + type.slice(1);
-}
-
-type SpeechPlayback = {
-  messageId: string | null;
-  paused: boolean;
-};
-
-function useReadAloud() {
-  const [supported, setSupported] = useState(false);
-  const [playback, setPlayback] = useState<SpeechPlayback>({ messageId: null, paused: false });
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-
-  const stop = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    utteranceRef.current = null;
-    setPlayback({ messageId: null, paused: false });
-  }, []);
-
-  useEffect(() => {
-    const available = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-    setSupported(available);
-    return stop;
-  }, [stop]);
-
-  const toggle = useCallback((message: ChatMessage) => {
-    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
-
-    if (playback.messageId === message.id) {
-      if (playback.paused) {
-        window.speechSynthesis.resume();
-        setPlayback({ messageId: message.id, paused: false });
-      } else {
-        window.speechSynthesis.pause();
-        setPlayback({ messageId: message.id, paused: true });
-      }
-      return;
-    }
-
-    utteranceRef.current = null;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(speechTextForMessage(message));
-    utterance.lang = document.documentElement.lang || navigator.language || "en-IN";
-    utterance.rate = 0.95;
-    utterance.onend = () => {
-      if (utteranceRef.current === utterance) {
-        utteranceRef.current = null;
-        setPlayback({ messageId: null, paused: false });
-      }
-    };
-    utterance.onerror = utterance.onend;
-    utteranceRef.current = utterance;
-    setPlayback({ messageId: message.id, paused: false });
-    window.speechSynthesis.speak(utterance);
-  }, [playback]);
-
-  return { supported, playback, stop, toggle };
-}
-
-function ReadAloudButton({
-  message,
-  playback,
-  onToggle,
-}: {
-  message: ChatMessage;
-  playback: SpeechPlayback;
-  onToggle: (message: ChatMessage) => void;
-}) {
-  const isCurrent = playback.messageId === message.id;
-  const label = isCurrent ? (playback.paused ? "Resume" : "Pause") : "Read aloud";
-  const accessibleLabel = isCurrent
-    ? (playback.paused ? "Resume reading this answer" : "Pause reading this answer")
-    : "Read this answer aloud";
-
-  return (
-    <button
-      className={`read-aloud-button${isCurrent ? " read-aloud-button--active" : ""}`}
-      type="button"
-      aria-label={accessibleLabel}
-      aria-pressed={isCurrent && !playback.paused}
-      onClick={() => onToggle(message)}
-    >
-      {isCurrent ? (playback.paused ? <PlayIcon /> : <PauseIcon />) : <SpeakerIcon />}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function TraitReflectionCard({ reflection, citations }: { reflection: TraitReflection; citations?: string[] }) {
-  const isLive = reflection.source === "live";
-  return (
-    <section className={`trait-card${isLive ? " trait-card--live" : ""}`} aria-label={`${isLive ? "Live" : "Offline"} reflection for ${reflection.label}`}>
-      {!isLive ? (
-        <header className="trait-card-header">
-          <div>
-            <p className="trait-card-kicker">Offline reflection</p>
-            <h2>{reflection.label}</h2>
-          </div>
-          <span className="trait-type">{typeLabel(reflection.type)}</span>
-        </header>
-      ) : null}
-      <div className="trait-section">
-        <h3>What Krishna said</h3>
-        <p>{reflection.krishnaSaid}</p>
-      </div>
-      <div className="trait-section trait-section--practice">
-        <h3>How to overcome</h3>
-        <p>{reflection.howToOvercome}</p>
-      </div>
-      <figure className="sloka-card">
-        <blockquote lang="sa-Latn">{reflection.sloka}</blockquote>
-        <figcaption>Bhagavad Gita {reflection.verse}</figcaption>
-      </figure>
-      {isLive && citations?.length ? (
-        <div className="citations trait-card-citations" aria-label="Sources">
-          <span>Sources</span>
-          {citations.map((citation) => <span className="citation" key={citation}><BookIcon />{citation}</span>)}
-        </div>
-      ) : null}
-      {!isLive ? (
-        <p className="offline-disclosure">
-          {reflection.reason === "chosen"
-          ? "Curated offline reflection · no provider was contacted"
-          : "Curated offline reflection · shown because live guidance was unavailable"}
-        </p>
-      ) : null}
-    </section>
-  );
 }
 
 export function ChatApp() {
@@ -500,64 +365,16 @@ export function ChatApp() {
 
         <div className="composer-region">
           {offlinePickerOpen ? (
-            <section className="offline-picker" id="offline-trait-picker" aria-labelledby="offline-picker-title">
-              <header className="offline-picker-header">
-                <div>
-                  <p className="offline-picker-kicker">Curated library</p>
-                  <h2 id="offline-picker-title">Explore offline guidance</h2>
-                  <p>Choose a trait or search by what you are experiencing.</p>
-                </div>
-                <button className="icon-button offline-picker-close" type="button" onClick={closeOfflinePicker} aria-label="Close offline guidance browser">
-                  <CloseIcon />
-                </button>
-              </header>
-
-              <div className="offline-search-field">
-                <label htmlFor="offline-trait-search">Search emotions, situations, or qualities</label>
-                <input
-                  ref={offlineSearchRef}
-                  id="offline-trait-search"
-                  type="search"
-                  value={offlineSearch}
-                  onChange={(event) => setOfflineSearch(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") closeOfflinePicker();
-                  }}
-                  placeholder="Try anger, focus, loss, patience…"
-                  autoComplete="off"
-                />
-              </div>
-
-              <div className="trait-type-filters" aria-label="Filter guidance by type">
-                <button type="button" aria-pressed={offlineType === "all"} onClick={() => setOfflineType("all")}>All</button>
-                {TRAIT_TYPES.map((type) => (
-                  <button key={type.id} type="button" aria-pressed={offlineType === type.id} onClick={() => setOfflineType(type.id)}>
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="offline-results-header" role="status" aria-live="polite">
-                <span>{visibleOfflineTraits.length} {visibleOfflineTraits.length === 1 ? "reflection" : "reflections"}</span>
-                {offlineType !== "all" || offlineSearch ? <button type="button" onClick={() => { setOfflineType("all"); setOfflineSearch(""); }}>Clear filters</button> : null}
-              </div>
-
-              {visibleOfflineTraits.length ? (
-                <div className="offline-trait-grid" aria-label="Offline guidance traits">
-                  {visibleOfflineTraits.map((trait) => (
-                    <button key={trait.id} type="button" onClick={() => chooseOfflineTrait(trait)}>
-                      <span>{trait.label}</span>
-                      <small>{typeLabel(trait.type)}</small>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="offline-empty">
-                  <strong>No matching reflection</strong>
-                  <span>Try a broader word or clear the filters.</span>
-                </div>
-              )}
-            </section>
+            <OfflineTraitBrowser
+              offlineSearchRef={offlineSearchRef}
+              offlineSearch={offlineSearch}
+              offlineType={offlineType}
+              visibleOfflineTraits={visibleOfflineTraits}
+              setOfflineSearch={setOfflineSearch}
+              setOfflineType={setOfflineType}
+              closeOfflinePicker={closeOfflinePicker}
+              chooseOfflineTrait={chooseOfflineTrait}
+            />
           ) : null}
           {error ? (
             <div className={`chat-error${recoveryAction === "browse" ? " chat-error--gentle" : ""}`} role="alert">

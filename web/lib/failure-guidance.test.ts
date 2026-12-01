@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChatRequestError, friendlyFailure } from "../lib/failure-guidance";
+import { ChatRequestError, friendlyFailure } from "./failure-guidance";
 
 describe("chat failure guidance", () => {
   it("turns safety blocks into calm policy guidance without exposing a request id", () => {
