@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import mean
 from uuid import uuid4
 
-from app.api.service import build_phase_one_service
+from app.bootstrap import build_phase_one_service
 from app.guardrails.input_safety import InputSafetyEscalation, InputSafetyRejection
 from app.observability.logging import configure_logging
 from app.services.generation_service import AnswerGroundingError

@@ -8,7 +8,7 @@ from statistics import mean
 from time import perf_counter
 from uuid import uuid4
 
-from app.api.service import build_phase_one_service
+from app.bootstrap import build_phase_one_service
 from app.observability.logging import configure_logging
 from app.services.retrieval_service import RetrievalNotEligible
 from evals.quality import dataset_identity, load_dataset, score_retrieval_case

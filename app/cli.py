@@ -1,7 +1,7 @@
 import sys
 from uuid import uuid4
 
-from app.api.service import build_phase_one_service
+from app.bootstrap import build_phase_one_service
 from app.classifiers.jev_classifier import ClassificationError
 from app.guardrails.input_safety import (
     GuardrailUnavailableError,
@@ -9,10 +9,10 @@ from app.guardrails.input_safety import (
     InputSafetyRejection,
 )
 from app.observability.logging import configure_logging
-from app.retrieval.nvidia_embeddings import NvidiaEmbeddingError
 from app.retrieval.jev_relevance_validator import RetrievalValidationError
-from app.services.retrieval_service import RetrievalNotEligible
+from app.retrieval.nvidia_embeddings import NvidiaEmbeddingError
 from app.services.generation_service import GenerationError, GenerationNotReadyError
+from app.services.retrieval_service import RetrievalNotEligible
 
 
 def main() -> int:

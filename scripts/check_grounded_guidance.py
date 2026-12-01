@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from app.api.service import build_phase_one_service
+from app.bootstrap import build_phase_one_service
 from app.observability.logging import configure_logging
 from app.services.generation_service import AnswerHelpfulnessError
 
