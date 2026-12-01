@@ -10,7 +10,7 @@ from app.guardrails.input_safety import (
 )
 from app.observability.logging import configure_logging
 from app.retrieval.jev_relevance_validator import RetrievalValidationError
-from app.retrieval.nvidia_embeddings import NvidiaEmbeddingError
+from app.retrieval.openrouter_embeddings import OpenRouterEmbeddingError
 from app.services.generation_service import GenerationError, GenerationNotReadyError
 from app.services.retrieval_service import RetrievalNotEligible
 
@@ -43,7 +43,7 @@ def main() -> int:
     except (
         ClassificationError,
         GuardrailUnavailableError,
-        NvidiaEmbeddingError,
+        OpenRouterEmbeddingError,
         RetrievalValidationError,
         GenerationError,
         GenerationNotReadyError,

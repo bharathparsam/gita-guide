@@ -13,7 +13,6 @@ from langchain_core.runnables import Runnable, RunnableLambda
 
 from app.models.classification import ClassificationResult
 
-
 RETRIEVAL_QUERY_EXPANSION_VERSION = "gita-concepts-v8"
 _SITUATION_QUERY_EXPANSIONS = {
     "fear_of_failure": "action courage success failure steadiness",
@@ -124,7 +123,9 @@ def has_ambiguous_verse_reference(message: str) -> bool:
 def matched_message_intents(message: str) -> tuple[str, ...]:
     """Return stable semantic intents detected directly from the user's words."""
     intents = tuple(
-        name for name, pattern, _ in _MESSAGE_INTENT_EXPANSIONS if pattern.search(message)
+        name
+        for name, pattern, _ in _MESSAGE_INTENT_EXPANSIONS
+        if pattern.search(message)
     )
     if extract_verse_references(message):
         return (*intents, "verse_reference")
@@ -239,9 +240,7 @@ class GitaVectorRetriever:
         for chunk in chunks:
             if str(chunk.get("section", "translation")) != "translation":
                 continue
-            for verse in range(
-                int(chunk["verse_start"]), int(chunk["verse_end"]) + 1
-            ):
+            for verse in range(int(chunk["verse_start"]), int(chunk["verse_end"]) + 1):
                 self._translation_verse_index[(int(chunk["chapter"]), verse)] = str(
                     chunk["chunk_id"]
                 )
@@ -276,6 +275,11 @@ class GitaVectorRetriever:
         embeddings: QueryEmbeddings,
     ) -> GitaVectorRetriever:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        query_model = getattr(embeddings, "model", None)
+        if isinstance(query_model, str) and query_model != metadata.get("model"):
+            raise RetrievalCorpusError(
+                "Query embedding model does not match the corpus; rebuild corpus embeddings"
+            )
         chunks = [
             json.loads(line)
             for line in chunks_path.read_text(encoding="utf-8").splitlines()
@@ -284,7 +288,9 @@ class GitaVectorRetriever:
         vectors = np.load(embeddings_path, allow_pickle=False, mmap_mode="r")
 
         if metadata.get("chunks_sha256") != _sha256(chunks_path):
-            raise RetrievalCorpusError("Chunk checksum does not match embedding metadata")
+            raise RetrievalCorpusError(
+                "Chunk checksum does not match embedding metadata"
+            )
         if metadata.get("rows") != len(chunks):
             raise RetrievalCorpusError("Chunk count does not match embedding metadata")
         if metadata.get("dimensions") != vectors.shape[1]:
@@ -418,7 +424,9 @@ class GitaVectorRetriever:
             try:
                 chunk = self._chunks[self._chunk_index[chunk_id]]
             except KeyError as exc:
-                raise RetrievalCorpusError(f"Unknown cached chunk ID: {chunk_id}") from exc
+                raise RetrievalCorpusError(
+                    f"Unknown cached chunk ID: {chunk_id}"
+                ) from exc
             metadata = {
                 key: chunk[key]
                 for key in (
@@ -446,9 +454,7 @@ class GitaVectorRetriever:
                     "rerank_score": float(item["rerank_score"]),
                     "dense_rank": int(item["dense_rank"]),
                     "final_rank": int(item["final_rank"]),
-                    "validation_probability": float(
-                        item["validation_probability"]
-                    ),
+                    "validation_probability": float(item["validation_probability"]),
                 }
             )
             documents.append(

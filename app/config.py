@@ -4,6 +4,8 @@ from functools import lru_cache
 
 from dotenv import load_dotenv
 
+from app.inference import OPENROUTER_BASE_URL, require_openrouter_base_url
+
 load_dotenv()
 
 
@@ -20,10 +22,6 @@ class Settings:
     openrouter_timeout_seconds: float
     classification_scope_threshold: float
     classification_min_confidence: float
-    nvidia_guardrail_url: str | None
-    nvidia_guardrail_model: str
-    nvidia_guardrail_api_key: str
-    nvidia_guardrail_required: bool
     provider_max_attempts: int = 2
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_recovery_seconds: float = 30.0
@@ -42,7 +40,7 @@ class Settings:
     retrieval_mmr_lambda: float = 0.8
     retrieval_max_per_chapter: int = 2
     retrieval_validation_threshold: float = 0.65
-    openrouter_generation_url: str = "https://openrouter.ai/api/v1"
+    openrouter_generation_url: str = OPENROUTER_BASE_URL
     openrouter_generation_model: str = "deepseek/deepseek-v4.1-flash"
     openrouter_generation_temperature: float = 0.2
     openrouter_generation_max_tokens: int = 320
@@ -59,6 +57,9 @@ class Settings:
     cache_tenant_id: str = "default"
     audit_log_path: str | None = "var/audit/phase1.jsonl"
     environment: str = "development"
+
+    def __post_init__(self) -> None:
+        require_openrouter_base_url(self.openrouter_generation_url)
 
 
 @lru_cache(maxsize=1)
@@ -84,9 +85,7 @@ def get_settings() -> Settings:
     provider_max_attempts = int(os.getenv("PROVIDER_MAX_ATTEMPTS", "2"))
     if provider_max_attempts < 1:
         raise ValueError("PROVIDER_MAX_ATTEMPTS must be at least 1")
-    circuit_failure_threshold = int(
-        os.getenv("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "5")
-    )
+    circuit_failure_threshold = int(os.getenv("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "5"))
     if circuit_failure_threshold < 1:
         raise ValueError("CIRCUIT_BREAKER_FAILURE_THRESHOLD must be at least 1")
     circuit_recovery_seconds = float(
@@ -97,16 +96,10 @@ def get_settings() -> Settings:
 
     cache_backend = os.getenv("CACHE_BACKEND", "memory").strip().lower()
     if cache_backend not in {"disabled", "memory", "redis", "upstash"}:
-        raise ValueError(
-            "CACHE_BACKEND must be disabled, memory, redis, or upstash"
-        )
+        raise ValueError("CACHE_BACKEND must be disabled, memory, redis, or upstash")
     redis_url = os.getenv("REDIS_URL", "").strip() or None
-    upstash_redis_rest_url = (
-        os.getenv("UPSTASH_REDIS_REST_URL", "").strip() or None
-    )
-    upstash_redis_rest_token = (
-        os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip() or None
-    )
+    upstash_redis_rest_url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip() or None
+    upstash_redis_rest_token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip() or None
     cache_hmac_secret = os.getenv("CACHE_HMAC_SECRET", "")
     if cache_backend == "redis" and not redis_url:
         raise ValueError("REDIS_URL is required when CACHE_BACKEND=redis")
@@ -117,9 +110,10 @@ def get_settings() -> Settings:
             "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required "
             "when CACHE_BACKEND=upstash"
         )
-    if cache_backend in {"redis", "upstash"} and len(
-        cache_hmac_secret.encode("utf-8")
-    ) < 32:
+    if (
+        cache_backend in {"redis", "upstash"}
+        and len(cache_hmac_secret.encode("utf-8")) < 32
+    ):
         raise ValueError(
             "CACHE_HMAC_SECRET must contain at least 32 bytes when shared caching is enabled"
         )
@@ -128,7 +122,11 @@ def get_settings() -> Settings:
     )
     idempotency_ttl = int(os.getenv("IDEMPOTENCY_TTL_SECONDS", "86400"))
     retrieval_cache_ttl = int(os.getenv("RETRIEVAL_CACHE_TTL_SECONDS", "21600"))
-    if classification_cache_ttl <= 0 or idempotency_ttl <= 0 or retrieval_cache_ttl <= 0:
+    if (
+        classification_cache_ttl <= 0
+        or idempotency_ttl <= 0
+        or retrieval_cache_ttl <= 0
+    ):
         raise ValueError("Cache TTL values must be greater than zero")
     retrieval_candidate_k = int(os.getenv("RETRIEVAL_CANDIDATE_K", "20"))
     retrieval_validation_k = int(os.getenv("RETRIEVAL_VALIDATION_K", "5"))
@@ -158,12 +156,8 @@ def get_settings() -> Settings:
     generation_temperature = float(
         os.getenv("OPENROUTER_GENERATION_TEMPERATURE", "0.2")
     )
-    generation_max_tokens = int(
-        os.getenv("OPENROUTER_GENERATION_MAX_TOKENS", "320")
-    )
-    generation_timeout = float(
-        os.getenv("OPENROUTER_GENERATION_TIMEOUT_SECONDS", "45")
-    )
+    generation_max_tokens = int(os.getenv("OPENROUTER_GENERATION_MAX_TOKENS", "320"))
+    generation_timeout = float(os.getenv("OPENROUTER_GENERATION_TIMEOUT_SECONDS", "45"))
     generation_max_attempts = int(os.getenv("GENERATION_MAX_ATTEMPTS", "3"))
     answer_validation_threshold = float(
         os.getenv("ANSWER_VALIDATION_THRESHOLD", "0.75")
@@ -192,7 +186,9 @@ def get_settings() -> Settings:
     if generation_max_tokens < 1:
         raise ValueError("OPENROUTER_GENERATION_MAX_TOKENS must be at least 1")
     if generation_timeout <= 0:
-        raise ValueError("OPENROUTER_GENERATION_TIMEOUT_SECONDS must be greater than zero")
+        raise ValueError(
+            "OPENROUTER_GENERATION_TIMEOUT_SECONDS must be greater than zero"
+        )
     if not 1 <= generation_max_attempts <= 4:
         raise ValueError("GENERATION_MAX_ATTEMPTS must be between 1 and 4")
     if not 0 <= answer_validation_threshold <= 1:
@@ -235,22 +231,11 @@ def get_settings() -> Settings:
             raise ValueError("Production requires CACHE_BACKEND=redis or upstash")
         if not audit_log_path:
             raise ValueError("Production requires an AUDIT_LOG_PATH")
-        if not _as_bool(os.getenv("NVIDIA_GUARDRAIL_REQUIRED")):
-            raise ValueError("Production requires NVIDIA_GUARDRAIL_REQUIRED=true")
         fingerprint_secret = os.getenv("PROMPT_FINGERPRINT_SECRET", "")
         if len(fingerprint_secret.encode("utf-8")) < 32:
             raise ValueError(
                 "Production requires PROMPT_FINGERPRINT_SECRET with at least 32 bytes"
             )
-
-    nvidia_api_key = (
-        os.getenv("NVIDIA_API_KEY")
-        or os.getenv("NVIDIA_GUARDRAIL_API_KEY")
-        or ""
-    ).strip()
-    nvidia_guardrail_url = os.getenv("NVIDIA_GUARDRAIL_URL")
-    if not nvidia_guardrail_url and nvidia_api_key:
-        nvidia_guardrail_url = "https://integrate.api.nvidia.com/v1"
 
     return Settings(
         openrouter_api_key=api_key,
@@ -258,13 +243,6 @@ def get_settings() -> Settings:
         openrouter_timeout_seconds=timeout,
         classification_scope_threshold=scope_threshold,
         classification_min_confidence=min_confidence,
-        nvidia_guardrail_url=nvidia_guardrail_url or None,
-        nvidia_guardrail_model=os.getenv(
-            "NVIDIA_GUARDRAIL_MODEL",
-            "nvidia/nemotron-3.5-content-safety",
-        ),
-        nvidia_guardrail_api_key=nvidia_api_key or "EMPTY",
-        nvidia_guardrail_required=_as_bool(os.getenv("NVIDIA_GUARDRAIL_REQUIRED")),
         provider_max_attempts=provider_max_attempts,
         circuit_breaker_failure_threshold=circuit_failure_threshold,
         circuit_breaker_recovery_seconds=circuit_recovery_seconds,

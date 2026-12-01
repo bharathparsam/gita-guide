@@ -12,6 +12,7 @@ from app.classifiers.taxonomy import (
     TAXONOMY_VERSION,
 )
 from app.config import Settings, get_settings
+from app.inference import OPENROUTER_DECISIONS_URL
 from app.models.classification import ClassificationResult
 from app.observability.logging import (
     current_request_id,
@@ -28,8 +29,6 @@ from app.reliability import (
     raise_for_provider_status,
 )
 
-
-OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 JEV_PROMPT_VERSION = "jev-prompt-v3"
 logger = get_logger("jev")
 
@@ -229,21 +228,19 @@ def _classify(
         raise ClassificationError("JEV returned an invalid answer for in_scope")
 
     scope_probability = scope_answer.get("noul")
-    if isinstance(scope_probability, bool) or not isinstance(scope_probability, (int, float)):
+    if isinstance(scope_probability, bool) or not isinstance(
+        scope_probability, (int, float)
+    ):
         raise ClassificationError("JEV returned an invalid in_scope probability")
 
     primary_situation, situation_confidence = _choice(
         answers, "primary_situation", SITUATIONS
     )
-    primary_emotion, emotion_confidence = _choice(
-        answers, "primary_emotion", EMOTIONS
-    )
+    primary_emotion, emotion_confidence = _choice(answers, "primary_emotion", EMOTIONS)
     root_conflict, conflict_confidence = _choice(
         answers, "root_conflict", ROOT_CONFLICTS
     )
-    primary_trait, trait_confidence = _choice(
-        answers, "primary_trait", GITA_TRAITS
-    )
+    primary_trait, trait_confidence = _choice(answers, "primary_trait", GITA_TRAITS)
     scope_probability = float(scope_probability)
     threshold = settings.classification_scope_threshold
     if scope_probability >= threshold:

@@ -19,10 +19,6 @@ def _settings() -> Settings:
         openrouter_timeout_seconds=3,
         classification_scope_threshold=0.5,
         classification_min_confidence=0.6,
-        nvidia_guardrail_url=None,
-        nvidia_guardrail_model="test-safety-model",
-        nvidia_guardrail_api_key="EMPTY",
-        nvidia_guardrail_required=False,
     )
 
 

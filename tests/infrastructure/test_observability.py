@@ -21,9 +21,10 @@ def test_prompt_fingerprint_is_deterministic_keyed_and_log_safe() -> None:
     same = first.fingerprint({"step": 1, "question": "I feel anxious"})
 
     assert fingerprint == same
-    assert fingerprint.digest != rotated.fingerprint(
-        {"question": "I feel anxious", "step": 1}
-    ).digest
+    assert (
+        fingerprint.digest
+        != rotated.fingerprint({"question": "I feel anxious", "step": 1}).digest
+    )
     assert fingerprint.as_log_fields() == {
         "prompt_fingerprint": fingerprint.digest,
         "prompt_fingerprint_algorithm": "hmac-sha256-v1",
@@ -107,9 +108,7 @@ def test_audit_metadata_is_defensively_copied_and_immutable() -> None:
     )
     source["decision"]["categories"].append("changed-after-record")
 
-    assert event.as_dict()["metadata"] == {
-        "decision": {"categories": ["harassment"]}
-    }
+    assert event.as_dict()["metadata"] == {"decision": {"categories": ["harassment"]}}
     with pytest.raises(TypeError):
         event.metadata["new"] = "not-allowed"  # type: ignore[index]
 
@@ -119,7 +118,7 @@ def test_phase_one_metrics_use_prometheus_names_and_bounded_labels() -> None:
     metrics = PhaseOneMetrics(sink)
 
     metrics.request_started()
-    metrics.guardrail_decision(action="allow", provider="nvidia")
+    metrics.guardrail_decision(action="allow", provider="openrouter")
     metrics.classification(in_scope=True, needs_review=False)
     metrics.cache_lookup(result="miss")
     metrics.provider_call(
@@ -140,39 +139,51 @@ def test_phase_one_metrics_use_prometheus_names_and_bounded_labels() -> None:
     )
     metrics.request_finished(status="completed", duration_seconds=0.125)
 
-    assert sink.counters[
-        MetricKey("gita_guide_phase_one_requests_started_total", ())
-    ] == 1
-    assert sink.counters[
-        MetricKey(
-            "gita_guide_retrieval_validation_chunks_total",
-            (("decision", "accepted"),),
-        )
-    ] == 4
-    assert sink.counters[
-        MetricKey(
-            "gita_guide_retrieval_requests_total",
-            (("source", "cache"),),
-        )
-    ] == 1
-    assert sink.counters[
-        MetricKey(
-            "gita_guide_guardrail_decisions_total",
-            (("action", "allow"), ("provider", "nvidia")),
-        )
-    ] == 1
+    assert (
+        sink.counters[MetricKey("gita_guide_phase_one_requests_started_total", ())] == 1
+    )
+    assert (
+        sink.counters[
+            MetricKey(
+                "gita_guide_retrieval_validation_chunks_total",
+                (("decision", "accepted"),),
+            )
+        ]
+        == 4
+    )
+    assert (
+        sink.counters[
+            MetricKey(
+                "gita_guide_retrieval_requests_total",
+                (("source", "cache"),),
+            )
+        ]
+        == 1
+    )
+    assert (
+        sink.counters[
+            MetricKey(
+                "gita_guide_guardrail_decisions_total",
+                (("action", "allow"), ("provider", "openrouter")),
+            )
+        ]
+        == 1
+    )
     assert sink.observations[
         MetricKey(
             "gita_guide_phase_one_request_duration_seconds",
             (("status", "completed"),),
         )
     ] == (0.125,)
-    assert sink.counters[
-        MetricKey(
-            "gita_guide_cache_lookups_total",
-            (("cache", "classification"), ("result", "miss")),
-        )
-    ] == 1
+    assert (
+        sink.counters[
+            MetricKey(
+                "gita_guide_cache_lookups_total",
+                (("cache", "classification"), ("result", "miss")),
+            )
+        ]
+        == 1
+    )
 
 
 def test_json_formatter_injects_request_context_for_nested_provider_logs() -> None:

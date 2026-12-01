@@ -17,10 +17,6 @@ def _settings() -> Settings:
         openrouter_timeout_seconds=3,
         classification_scope_threshold=0.5,
         classification_min_confidence=0.6,
-        nvidia_guardrail_url=None,
-        nvidia_guardrail_model="test",
-        nvidia_guardrail_api_key="EMPTY",
-        nvidia_guardrail_required=False,
     )
 
 
@@ -51,8 +47,7 @@ def _response(probabilities: dict[str, float]) -> Mock:
         "id": "answer-decision-1",
         "model": "typesafe/jev-test",
         "answers": {
-            key: {"type": "noul", "noul": value}
-            for key, value in probabilities.items()
+            key: {"type": "noul", "noul": value} for key, value in probabilities.items()
         },
     }
     return response
@@ -84,7 +79,10 @@ def test_answer_validator_accepts_only_when_every_dimension_passes() -> None:
         "preserves_agency",
     }
     assert "immediately feasible" in payload["questions"]["helpful"]["instructions"]
-    assert "specialized contemplative techniques" in payload["questions"]["helpful"]["instructions"]
+    assert (
+        "specialized contemplative techniques"
+        in payload["questions"]["helpful"]["instructions"]
+    )
     assert "central concern" in payload["questions"]["helpful"]["instructions"]
     assert "bounded step" in payload["questions"]["helpful"]["instructions"]
     agency_prompt = payload["questions"]["preserves_agency"]["instructions"]

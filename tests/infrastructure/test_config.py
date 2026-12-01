@@ -60,7 +60,9 @@ def test_upstash_backend_uses_rest_environment_names(
 
 
 def test_guidance_api_requires_explicit_release_or_private_beta_approval() -> None:
-    with pytest.raises(ValueError, match="release approval or an explicit private beta"):
+    with pytest.raises(
+        ValueError, match="release approval or an explicit private beta"
+    ):
         ApiSettings(
             api_key="test",
             guidance_api_enabled=True,
@@ -104,17 +106,12 @@ def test_openrouter_generation_settings_are_independent_from_jev_model(
     monkeypatch.setenv("APP_ENVIRONMENT", "development")
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setenv("OPENROUTER_MODEL", "typesafe/jev-1.13")
-    monkeypatch.setenv(
-        "OPENROUTER_GENERATION_MODEL", "google/gemma-4-31b-it"
-    )
+    monkeypatch.setenv("OPENROUTER_GENERATION_MODEL", "google/gemma-4-31b-it")
     get_settings.cache_clear()
     try:
         settings = get_settings()
         assert settings.openrouter_model == "typesafe/jev-1.13"
-        assert (
-            settings.openrouter_generation_model
-            == "google/gemma-4-31b-it"
-        )
+        assert settings.openrouter_generation_model == "google/gemma-4-31b-it"
         assert settings.openrouter_generation_url == "https://openrouter.ai/api/v1"
     finally:
         get_settings.cache_clear()
@@ -129,8 +126,49 @@ def test_deepseek_flash_is_the_default_generation_model(
     get_settings.cache_clear()
     try:
         assert (
-            get_settings().openrouter_generation_model
-            == "deepseek/deepseek-v4.1-flash"
+            get_settings().openrouter_generation_model == "deepseek/deepseek-v4.1-flash"
         )
+    finally:
+        get_settings.cache_clear()
+
+
+def test_production_inference_needs_no_nvidia_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = {
+        "APP_ENVIRONMENT": "production",
+        "OPENROUTER_API_KEY": "test-key",
+        "CACHE_BACKEND": "upstash",
+        "UPSTASH_REDIS_REST_URL": "https://example.upstash.io",
+        "UPSTASH_REDIS_REST_TOKEN": "test-token",
+        "CACHE_HMAC_SECRET": "x" * 32,
+        "PROMPT_FINGERPRINT_SECRET": "y" * 32,
+        "AUDIT_LOG_PATH": "/tmp/gita-guide-test/audit.jsonl",
+        "NVIDIA_GUARDRAIL_REQUIRED": "false",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert (
+            get_settings().openrouter_generation_url == "https://openrouter.ai/api/v1"
+        )
+    finally:
+        get_settings.cache_clear()
+
+
+def test_generation_url_cannot_bypass_openrouter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_ENVIRONMENT", "development")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv(
+        "OPENROUTER_GENERATION_URL", "https://integrate.api.nvidia.com/v1"
+    )
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="All inference must use"):
+            get_settings()
     finally:
         get_settings.cache_clear()

@@ -6,7 +6,7 @@ from typing import Any, Protocol, Sequence
 
 import requests
 
-from app.classifiers.jev_classifier import OPENROUTER_DECISIONS_URL
+from app.inference import OPENROUTER_DECISIONS_URL
 from app.config import Settings
 from app.models.retrieval import RetrievedChunk
 from app.observability.logging import current_request_id, get_logger, prompt_log_fields
@@ -18,7 +18,6 @@ from app.reliability import (
     call_with_resilience,
     raise_for_provider_status,
 )
-
 
 ANSWER_VALIDATION_PROMPT_VERSION = "jev-answer-validation-v4"
 logger = get_logger("jev_answer_validator")
@@ -236,7 +235,9 @@ class JevAnswerValidator:
             response = call_with_resilience(
                 send_request,
                 retry_on=(requests.Timeout, requests.ConnectionError),
-                retry_policy=RetryPolicy(max_attempts=self.settings.provider_max_attempts),
+                retry_policy=RetryPolicy(
+                    max_attempts=self.settings.provider_max_attempts
+                ),
                 circuit_breaker=self.circuit_breaker,
             )
             data = response.json()
@@ -244,7 +245,9 @@ class JevAnswerValidator:
             status = "success"
         except CircuitBreakerOpenError as exc:
             status = "circuit_open"
-            raise AnswerValidationError(f"Answer-validation circuit is open: {exc}") from exc
+            raise AnswerValidationError(
+                f"Answer-validation circuit is open: {exc}"
+            ) from exc
         except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             raise AnswerValidationError(f"Answer validation failed: {exc}") from exc
         finally:

@@ -4,6 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from app.classifiers.taxonomy import GITA_TRAITS
 from app.models.classification import ClassificationResult
@@ -14,7 +15,6 @@ from app.retrieval.trait_anchors import (
     curated_anchor_verse_labels,
 )
 from scripts.ingest_gita_pdf import recursive_split_text
-
 
 EXPECTED_VERSE_COUNTS = {
     1: 46,
@@ -101,9 +101,7 @@ def test_chunks_cover_all_700_verses_once() -> None:
     for chapter, count in EXPECTED_VERSE_COUNTS.items():
         assert covered[chapter] == list(range(1, count + 1))
         assert {
-            chunk["chapter_title"]
-            for chunk in chunks
-            if chunk["chapter"] == chapter
+            chunk["chapter_title"] for chunk in chunks if chunk["chapter"] == chapter
         } == {EXPECTED_CHAPTER_TITLES[chapter]}
 
 
@@ -151,14 +149,10 @@ def test_every_trait_anchor_resolves_to_a_translation_chunk() -> None:
     assert set(TRAIT_VERSE_ANCHORS) == set(GITA_TRAITS)
     assert set(TRAIT_VERSE_ANCHORS.values()) <= translation_verses
     assert {
-        label
-        for labels in SITUATION_VERSE_ANCHORS.values()
-        for label in labels
+        label for labels in SITUATION_VERSE_ANCHORS.values() for label in labels
     } <= translation_verses
     assert {
-        label
-        for _, labels in MESSAGE_INTENT_VERSE_ANCHORS
-        for label in labels
+        label for _, labels in MESSAGE_INTENT_VERSE_ANCHORS for label in labels
     } <= translation_verses
 
 
@@ -280,14 +274,16 @@ def test_bundled_embeddings_match_corpus_and_manifest() -> None:
     metadata = json.loads(metadata_path.read_text())
     vectors = np.load(embeddings_path, allow_pickle=False, mmap_mode="r")
 
-    assert metadata["model"] == "nvidia/nemotron-3-embed-1b"
-    assert metadata["chunks_sha256"] == hashlib.sha256(
-        chunks_path.read_bytes()
-    ).hexdigest()
-    assert metadata["embeddings_sha256"] == hashlib.sha256(
-        embeddings_path.read_bytes()
-    ).hexdigest()
-    assert vectors.shape == (1_860, 2048)
+    assert metadata["model"] == "openai/text-embedding-3-small"
+    assert (
+        metadata["chunks_sha256"]
+        == hashlib.sha256(chunks_path.read_bytes()).hexdigest()
+    )
+    assert (
+        metadata["embeddings_sha256"]
+        == hashlib.sha256(embeddings_path.read_bytes()).hexdigest()
+    )
+    assert vectors.shape == (1_860, 1536)
     assert vectors.dtype == np.float32
     assert np.allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-5)
 
@@ -304,3 +300,21 @@ def test_recursive_chunker_prefers_paragraph_and_sentence_boundaries() -> None:
     assert len(chunks) >= 2
     assert all(len(chunk) <= 110 for chunk in chunks)
     assert chunks[0].endswith("sentence.")
+
+
+def test_query_model_must_match_bundled_corpus() -> None:
+    from unittest.mock import Mock
+    from app.retrieval.gita_vector_retriever import (
+        GitaVectorRetriever,
+        RetrievalCorpusError,
+    )
+
+    incompatible = Mock()
+    incompatible.model = "a-different-model-with-the-same-dimension"
+    with pytest.raises(RetrievalCorpusError, match="does not match the corpus"):
+        GitaVectorRetriever.from_files(
+            chunks_path=Path("data/processed/gita_chunks.jsonl"),
+            embeddings_path=Path("data/processed/gita_embeddings.npy"),
+            metadata_path=Path("data/processed/gita_embeddings.metadata.json"),
+            embeddings=incompatible,
+        )

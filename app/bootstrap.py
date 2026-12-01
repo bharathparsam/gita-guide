@@ -3,10 +3,10 @@ from __future__ import annotations
 import secrets
 from threading import Lock, local
 
-import requests
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
 from redis import Redis
+import requests
 from upstash_redis import Redis as UpstashRedis
 
 from app.cache import (
@@ -24,45 +24,32 @@ from app.cache import (
 from app.classifiers.jev_classifier import JEV_PROMPT_VERSION, JevClassifier
 from app.classifiers.taxonomy import TAXONOMY_VERSION
 from app.config import Settings, get_settings
-from app.guardrails.input_safety import (
-    CompositeInputGuardrail,
-    LexicalInputGuardrail,
-    NvidiaSafetyGuardrail,
-)
 from app.guardrails.grounding import JevAnswerValidator
+from app.guardrails.jev_safety import JevSafetyGuardrail
+from app.guardrails.input_safety import (
+    build_input_guardrail,
+)
 from app.models.classification import ClassificationResult
 from app.models.conversation import ConversationContext, ConversationMemoryUpdate
-from app.models.retrieval import GroundingContext, RetrievalResult
 from app.models.generation import GuidanceResponse
+from app.models.retrieval import GroundingContext, RetrievalResult
 from app.observability.audit import JsonlAuditSink, NoOpAuditSink
+from app.observability.logging import get_logger
 from app.observability.metrics import PhaseOneMetrics
 from app.observability.prometheus import PrometheusMetricSink
-from app.services.classification_execution import ClassificationExecutor
-from app.services.classification_service import (
-    PhaseOneState,
-    build_phase_one_chain,
-    invoke_phase_one_chain,
-)
+from app.retrieval.gita_vector_retriever import GitaVectorRetriever
+from app.retrieval.jev_relevance_validator import JevRetrievalValidator
 from app.retrieval.local_retriever import (
     DEFAULT_CHUNKS_PATH,
     DEFAULT_EMBEDDINGS_PATH,
     DEFAULT_METADATA_PATH,
 )
-from app.retrieval.gita_vector_retriever import GitaVectorRetriever
-from app.retrieval.nvidia_embeddings import NvidiaNemotronEmbeddings
-from app.retrieval.jev_relevance_validator import JevRetrievalValidator
-from app.services.retrieval_service import (
-    RetrievalExecutor,
-    RetrievalPolicy,
-    RetrievalState,
-    build_filtered_retrieval_chain,
-    invoke_retrieval_chain,
-)
-from app.services.grounding_context_service import invoke_grounding_context_chain
-from app.services.generation_service import (
-    GroundedGuidanceGenerator,
-    build_direct_verse_response,
-    build_grounded_generation_input,
+from app.retrieval.openrouter_embeddings import OpenRouterEmbeddings
+from app.services.classification_execution import ClassificationExecutor
+from app.services.classification_service import (
+    PhaseOneState,
+    build_phase_one_chain,
+    invoke_phase_one_chain,
 )
 from app.services.conversation_service import (
     ConversationMemoryPolicy,
@@ -71,12 +58,21 @@ from app.services.conversation_service import (
     build_contextual_retrieval_message,
     deferred_memory_update,
 )
-from app.observability.logging import get_logger
-
+from app.services.generation_service import (
+    GroundedGuidanceGenerator,
+    build_direct_verse_response,
+    build_grounded_generation_input,
+)
+from app.services.grounding_context_service import invoke_grounding_context_chain
+from app.services.retrieval_service import (
+    RetrievalExecutor,
+    RetrievalPolicy,
+    RetrievalState,
+    build_filtered_retrieval_chain,
+    invoke_retrieval_chain,
+)
 
 logger = get_logger("service")
-
-
 
 
 class ManagedPhaseOneService:
@@ -177,13 +173,11 @@ class ManagedPhaseOneService:
             return chain
 
         jev_session = requests.Session()
-        nvidia_session = requests.Session()
         with self._lock:
             if self._closed:
                 jev_session.close()
-                nvidia_session.close()
                 raise RuntimeError("Phase One service is closed")
-            self._sessions.extend((jev_session, nvidia_session))
+            self._sessions.append(jev_session)
 
         classifier = JevClassifier(
             self._settings,
@@ -197,15 +191,10 @@ class ManagedPhaseOneService:
             idempotency_store=self._idempotency_store,
             single_flight=self._single_flight,
         )
-        guardrail = CompositeInputGuardrail(
-            (
-                LexicalInputGuardrail(),
-                NvidiaSafetyGuardrail(
-                    self._settings,
-                    session=nvidia_session,
-                    metrics=self._metrics,
-                ),
-            )
+        guardrail = build_input_guardrail(
+            self._settings,
+            session=jev_session,
+            metrics=self._metrics,
         )
         chain = build_phase_one_chain(
             guardrail=guardrail,
@@ -232,7 +221,7 @@ class ManagedPhaseOneService:
                 raise RuntimeError("Phase One service is closed")
             self._sessions.extend((embedding_session, validation_session))
 
-        embeddings = NvidiaNemotronEmbeddings.from_environment(
+        embeddings = OpenRouterEmbeddings.from_environment(
             session=embedding_session,
             metrics=self._metrics,
         )
@@ -339,7 +328,7 @@ class ManagedPhaseOneService:
                 answer_validation_session.close()
                 raise RuntimeError("Gita Guide service is closed")
             self._sessions.extend((output_guardrail_session, answer_validation_session))
-        output_guardrail = NvidiaSafetyGuardrail(
+        output_guardrail = JevSafetyGuardrail(
             self._settings,
             session=output_guardrail_session,
             metrics=self._metrics,

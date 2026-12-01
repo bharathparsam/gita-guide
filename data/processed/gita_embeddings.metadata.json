@@ -1,13 +1,14 @@
 {
   "schema_version": "1.0",
-  "model": "nvidia/nemotron-3-embed-1b",
+  "model": "openai/text-embedding-3-small",
   "chunks_path": "data/processed/gita_chunks.jsonl",
   "chunks_sha256": "2e58deb79cd081a2e14f125d614816289d7831791338ffa4b66b0d09be3630b7",
   "rows": 1860,
-  "dimensions": 2048,
+  "dimensions": 1536,
   "normalized": true,
-  "embeddings_sha256": "7f1b64f3db37fb7c1f78d0e52436f79b99e99d5201eae3faa94f5da76bad12cb",
-  "query_input_type": "query",
-  "passage_input_type": "passage",
+  "embeddings_sha256": "23a6b831cb9b36dced2daf57975703319f05aea96c466bbad460659b9cdb8585",
+  "provider": "openrouter",
+  "query_input_type": null,
+  "passage_input_type": null,
   "query_prefix": ""
 }

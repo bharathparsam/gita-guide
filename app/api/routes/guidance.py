@@ -17,7 +17,7 @@ from app.guardrails.input_safety import (
     InputSafetyRejection,
 )
 from app.retrieval.jev_relevance_validator import RetrievalValidationError
-from app.retrieval.nvidia_embeddings import NvidiaEmbeddingError
+from app.retrieval.openrouter_embeddings import OpenRouterEmbeddingError
 from app.services.classification_execution import IdempotencyInProgressError
 from app.services.generation_service import (
     AnswerGroundingError,
@@ -211,7 +211,7 @@ async def generate_guidance(
         )
     except (
         ClassificationError,
-        NvidiaEmbeddingError,
+        OpenRouterEmbeddingError,
         RetrievalValidationError,
         GenerationError,
     ):

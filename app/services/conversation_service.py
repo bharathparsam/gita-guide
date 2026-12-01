@@ -24,7 +24,6 @@ from app.observability.logging import (
     request_logging_context,
 )
 
-
 CONVERSATION_SUMMARY_PROMPT_VERSION = "conversation-summary-v2"
 logger = get_logger("conversation")
 
@@ -171,7 +170,7 @@ Produce the updated factual memory.""",
             extra={
                 "request_id": request_id,
                 "stage": "conversation_summary",
-                "provider": "nvidia",
+                "provider": "openrouter",
                 "model": self.model_name,
                 "prompt_kind": "conversation_summary",
                 "prompt_version": CONVERSATION_SUMMARY_PROMPT_VERSION,
@@ -186,7 +185,7 @@ Produce the updated factual memory.""",
                 response = self._model.invoke(
                     prompt,
                     config={
-                        "run_name": "summarize_conversation_with_nvidia",
+                        "run_name": "summarize_conversation_with_openrouter",
                         "tags": [
                             "conversation-memory",
                             CONVERSATION_SUMMARY_PROMPT_VERSION,
@@ -230,7 +229,7 @@ Produce the updated factual memory.""",
             extra={
                 "request_id": request_id,
                 "stage": "conversation_summary",
-                "provider": "nvidia",
+                "provider": "openrouter",
                 "model": str(response_metadata.get("model_name") or self.model_name),
                 "provider_request_id": response_metadata.get("request_id"),
                 "duration_ms": round((perf_counter() - started) * 1000, 2),
@@ -303,7 +302,9 @@ def deferred_memory_update(
     bounded_turns = tuple(turns[-MAX_RECENT_CONVERSATION_TURNS:])
     # An even suffix of an alternating sequence still starts with user.
     return ConversationMemoryUpdate(
-        context=ConversationContext(summary=context.summary, recent_turns=bounded_turns),
+        context=ConversationContext(
+            summary=context.summary, recent_turns=bounded_turns
+        ),
         summary_updated=False,
         summary_deferred=True,
     )

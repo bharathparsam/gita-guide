@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 
-from app.retrieval.nvidia_embeddings import NvidiaNemotronEmbeddings
+from app.retrieval.openrouter_embeddings import OpenRouterEmbeddings
 
 
 def file_sha256(path: Path) -> str:
@@ -32,14 +32,14 @@ def main() -> int:
 
     chunks = [json.loads(line) for line in args.chunks.read_text().splitlines() if line]
     passages = [chunk["retrieval_text"] for chunk in chunks]
-    model = NvidiaNemotronEmbeddings.from_environment()
+    model = OpenRouterEmbeddings.from_environment()
     embeddings = np.asarray(
         model.embed_documents(passages),
         dtype=np.float32,
     )
     norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
     if np.any(norms == 0):
-        raise ValueError("NVIDIA returned a zero passage embedding")
+        raise ValueError("OpenRouter returned a zero passage embedding")
     embeddings /= norms
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -56,8 +56,9 @@ def main() -> int:
                 "dimensions": int(embeddings.shape[1]),
                 "normalized": True,
                 "embeddings_sha256": file_sha256(args.output),
-                "query_input_type": "query",
-                "passage_input_type": "passage",
+                "provider": "openrouter",
+                "query_input_type": None,
+                "passage_input_type": None,
                 "query_prefix": "",
             },
             indent=2,

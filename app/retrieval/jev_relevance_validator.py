@@ -7,7 +7,7 @@ from typing import Any, Protocol, Sequence
 import requests
 from langchain_core.documents import Document
 
-from app.classifiers.jev_classifier import OPENROUTER_DECISIONS_URL
+from app.inference import OPENROUTER_DECISIONS_URL
 from app.config import Settings
 from app.observability.logging import current_request_id, get_logger, prompt_log_fields
 from app.observability.metrics import NoOpMetricSink, PhaseOneMetrics
@@ -18,7 +18,6 @@ from app.reliability import (
     call_with_resilience,
     raise_for_provider_status,
 )
-
 
 JEV_RETRIEVAL_VALIDATION_PROMPT_VERSION = "jev-retrieval-validation-v4"
 logger = get_logger("jev_retrieval_validator")
@@ -237,7 +236,9 @@ class JevRetrievalValidator:
             response = call_with_resilience(
                 send_request,
                 retry_on=(requests.Timeout, requests.ConnectionError),
-                retry_policy=RetryPolicy(max_attempts=self.settings.provider_max_attempts),
+                retry_policy=RetryPolicy(
+                    max_attempts=self.settings.provider_max_attempts
+                ),
                 circuit_breaker=self.circuit_breaker,
             )
             data = response.json()

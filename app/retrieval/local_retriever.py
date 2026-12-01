@@ -5,8 +5,7 @@ from pathlib import Path
 from langchain_core.embeddings import Embeddings
 
 from app.retrieval.gita_vector_retriever import GitaVectorRetriever
-from app.retrieval.nvidia_embeddings import NvidiaNemotronEmbeddings
-
+from app.retrieval.openrouter_embeddings import OpenRouterEmbeddings
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CHUNKS_PATH = _PROJECT_ROOT / "data/processed/gita_chunks.jsonl"
@@ -22,7 +21,7 @@ def build_local_gita_retriever(
     metadata_path: Path = DEFAULT_METADATA_PATH,
 ) -> GitaVectorRetriever:
     """Build the checksum-verified, memory-mapped bundled retriever."""
-    resolved_embeddings = embeddings or NvidiaNemotronEmbeddings.from_environment()
+    resolved_embeddings = embeddings or OpenRouterEmbeddings.from_environment()
     return GitaVectorRetriever.from_files(
         chunks_path=chunks_path,
         embeddings_path=embeddings_path,

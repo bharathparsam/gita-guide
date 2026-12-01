@@ -8,39 +8,39 @@ from time import perf_counter
 import requests
 from langchain_core.embeddings import Embeddings
 
+from app.inference import OPENROUTER_BASE_URL, require_openrouter_base_url
 from app.observability.logging import get_logger, prompt_log_fields
 from app.observability.metrics import NoOpMetricSink, PhaseOneMetrics
 from app.reliability import (
     CircuitBreaker,
+    CircuitBreakerOpenError,
     RetryPolicy,
     call_with_resilience,
     raise_for_provider_status,
 )
 
-
-DEFAULT_NVIDIA_EMBEDDING_MODEL = "nvidia/nemotron-3-embed-1b"
-DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-NEMOTRON_EMBEDDING_DIMENSIONS = 2048
-logger = get_logger("nvidia_embeddings")
+DEFAULT_EMBEDDING_MODEL = "openai/text-embedding-3-small"
+EMBEDDING_DIMENSIONS = 1536
+logger = get_logger("openrouter_embeddings")
 
 
-class NvidiaEmbeddingError(RuntimeError):
-    """Raised when NVIDIA does not return a valid embedding response."""
+class OpenRouterEmbeddingError(RuntimeError):
+    """Raised when OpenRouter does not return a valid embedding response."""
 
 
-class NvidiaNemotronEmbeddings(Embeddings):
-    """LangChain embedding client for NVIDIA Nemotron 3 Embed 1B.
+class OpenRouterEmbeddings(Embeddings):
+    """LangChain client for the corpus embedding model through OpenRouter.
 
-    The provider receives explicit ``query`` and ``passage`` input types. Text is
-    never written to application logs; only its HMAC fingerprint and size are.
+    Queries and passages use the same embedding space. Text is never written to
+    application logs; only its HMAC fingerprint and size are.
     """
 
     def __init__(
         self,
         *,
         api_key: str,
-        base_url: str = DEFAULT_NVIDIA_BASE_URL,
-        model: str = DEFAULT_NVIDIA_EMBEDDING_MODEL,
+        base_url: str = OPENROUTER_BASE_URL,
+        model: str = DEFAULT_EMBEDDING_MODEL,
         batch_size: int = 32,
         timeout_seconds: float = 60.0,
         max_attempts: int = 2,
@@ -49,16 +49,18 @@ class NvidiaNemotronEmbeddings(Embeddings):
         metrics: PhaseOneMetrics | None = None,
     ) -> None:
         if not api_key.strip():
-            raise ValueError("NVIDIA_API_KEY is required for embeddings")
+            raise ValueError("OPENROUTER_API_KEY is required for embeddings")
         if batch_size < 1:
             raise ValueError("batch_size must be at least 1")
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero")
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = require_openrouter_base_url(base_url)
         self.model = model
         self.batch_size = batch_size
         self.timeout_seconds = timeout_seconds
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
         self.max_attempts = max_attempts
         self.session = session or requests.Session()
         self.circuit_breaker = circuit_breaker or CircuitBreaker(
@@ -73,20 +75,18 @@ class NvidiaNemotronEmbeddings(Embeddings):
         *,
         session: requests.Session | None = None,
         metrics: PhaseOneMetrics | None = None,
-    ) -> NvidiaNemotronEmbeddings:
-        api_key = os.getenv("NVIDIA_API_KEY", "").strip()
+    ) -> OpenRouterEmbeddings:
+        api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
         return cls(
             api_key=api_key,
             base_url=os.getenv(
-                "NVIDIA_EMBEDDING_URL",
-                os.getenv("NVIDIA_GUARDRAIL_URL", DEFAULT_NVIDIA_BASE_URL),
+                "OPENROUTER_EMBEDDING_URL",
+                OPENROUTER_BASE_URL,
             ),
-            model=os.getenv(
-                "NVIDIA_EMBEDDING_MODEL", DEFAULT_NVIDIA_EMBEDDING_MODEL
-            ),
-            batch_size=int(os.getenv("NVIDIA_EMBEDDING_BATCH_SIZE", "32")),
+            model=os.getenv("OPENROUTER_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+            batch_size=int(os.getenv("OPENROUTER_EMBEDDING_BATCH_SIZE", "32")),
             timeout_seconds=float(
-                os.getenv("NVIDIA_EMBEDDING_TIMEOUT_SECONDS", "60")
+                os.getenv("OPENROUTER_EMBEDDING_TIMEOUT_SECONDS", "60")
             ),
             max_attempts=int(os.getenv("PROVIDER_MAX_ATTEMPTS", "2")),
             session=session,
@@ -113,16 +113,13 @@ class NvidiaNemotronEmbeddings(Embeddings):
         payload = {
             "model": self.model,
             "input": normalized,
-            "input_type": input_type,
-            "modality": "text",
             "encoding_format": "float",
-            "truncate": "NONE",
         }
         logger.info(
             "model.prompt.prepared",
             extra={
                 "stage": "embed_gita_retrieval",
-                "provider": "nvidia",
+                "provider": "openrouter",
                 "model": self.model,
                 "prompt_kind": f"embedding_{input_type}",
                 "batch_size": len(normalized),
@@ -153,11 +150,19 @@ class NvidiaNemotronEmbeddings(Embeddings):
             )
             body = response.json()
             raw_data = body["data"]
-        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        except (
+            requests.RequestException,
+            CircuitBreakerOpenError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
             duration_seconds = perf_counter() - started
             self.metrics.provider_call(
-                provider="nvidia",
-                operation="query_embedding" if input_type == "query" else "passage_embedding",
+                provider="openrouter",
+                operation=(
+                    "query_embedding" if input_type == "query" else "passage_embedding"
+                ),
                 status="error",
                 duration_seconds=duration_seconds,
             )
@@ -165,39 +170,57 @@ class NvidiaNemotronEmbeddings(Embeddings):
                 "model.response.failed",
                 extra={
                     "stage": "embed_gita_retrieval",
-                    "provider": "nvidia",
+                    "provider": "openrouter",
                     "model": self.model,
-                    "input_type": input_type,
                     "batch_size": len(normalized),
                     "duration_ms": round(duration_seconds * 1000, 2),
                 },
             )
-            raise NvidiaEmbeddingError(
-                f"NVIDIA embedding request failed: {exc}"
+            raise OpenRouterEmbeddingError(
+                f"OpenRouter embedding request failed: {exc}"
             ) from exc
         try:
             if not isinstance(raw_data, list) or len(raw_data) != len(normalized):
-                raise NvidiaEmbeddingError("NVIDIA returned the wrong embedding count")
+                raise OpenRouterEmbeddingError(
+                    "OpenRouter returned the wrong embedding count"
+                )
 
+            if any(not isinstance(item, dict) for item in raw_data):
+                raise OpenRouterEmbeddingError(
+                    "OpenRouter returned invalid embedding entries"
+                )
             ordered = sorted(raw_data, key=lambda item: item.get("index", -1))
             vectors: list[list[float]] = []
             for expected_index, item in enumerate(ordered):
                 if not isinstance(item, dict) or item.get("index") != expected_index:
-                    raise NvidiaEmbeddingError("NVIDIA returned invalid embedding indexes")
+                    raise OpenRouterEmbeddingError(
+                        "OpenRouter returned invalid embedding indexes"
+                    )
                 vector = item.get("embedding")
-                if not isinstance(vector, list) or len(vector) != NEMOTRON_EMBEDDING_DIMENSIONS:
-                    raise NvidiaEmbeddingError(
-                        "NVIDIA returned an unexpected embedding dimension"
+                if not isinstance(vector, list) or len(vector) != EMBEDDING_DIMENSIONS:
+                    raise OpenRouterEmbeddingError(
+                        "OpenRouter returned an unexpected embedding dimension"
+                    )
+                if any(
+                    isinstance(value, bool) or not isinstance(value, (int, float))
+                    for value in vector
+                ):
+                    raise OpenRouterEmbeddingError(
+                        "OpenRouter returned a non-numeric embedding"
                     )
                 resolved = [float(value) for value in vector]
                 if not all(math.isfinite(value) for value in resolved):
-                    raise NvidiaEmbeddingError("NVIDIA returned a non-finite embedding")
+                    raise OpenRouterEmbeddingError(
+                        "OpenRouter returned a non-finite embedding"
+                    )
                 vectors.append(resolved)
-        except (NvidiaEmbeddingError, TypeError, ValueError) as exc:
+        except (OpenRouterEmbeddingError, TypeError, ValueError) as exc:
             duration_seconds = perf_counter() - started
             self.metrics.provider_call(
-                provider="nvidia",
-                operation="query_embedding" if input_type == "query" else "passage_embedding",
+                provider="openrouter",
+                operation=(
+                    "query_embedding" if input_type == "query" else "passage_embedding"
+                ),
                 status="error",
                 duration_seconds=duration_seconds,
             )
@@ -205,25 +228,24 @@ class NvidiaNemotronEmbeddings(Embeddings):
                 "model.response.invalid",
                 extra={
                     "stage": "embed_gita_retrieval",
-                    "provider": "nvidia",
+                    "provider": "openrouter",
                     "model": self.model,
-                    "input_type": input_type,
                     "error_type": type(exc).__name__,
                     "duration_ms": round(duration_seconds * 1000, 2),
                 },
             )
-            if isinstance(exc, NvidiaEmbeddingError):
+            if isinstance(exc, OpenRouterEmbeddingError):
                 raise
-            raise NvidiaEmbeddingError("NVIDIA returned an invalid embedding") from exc
+            raise OpenRouterEmbeddingError(
+                "OpenRouter returned an invalid embedding"
+            ) from exc
         duration_seconds = perf_counter() - started
-        provider_request_id = (
-            body.get("id")
-            or response.headers.get("x-request-id")
-            or response.headers.get("nvcf-reqid")
-        )
+        provider_request_id = body.get("id") or response.headers.get("x-request-id")
         self.metrics.provider_call(
-            provider="nvidia",
-            operation="query_embedding" if input_type == "query" else "passage_embedding",
+            provider="openrouter",
+            operation=(
+                "query_embedding" if input_type == "query" else "passage_embedding"
+            ),
             status="success",
             duration_seconds=duration_seconds,
         )
@@ -231,12 +253,11 @@ class NvidiaNemotronEmbeddings(Embeddings):
             "model.response.received",
             extra={
                 "stage": "embed_gita_retrieval",
-                "provider": "nvidia",
+                "provider": "openrouter",
                 "model": self.model,
                 "provider_request_id": provider_request_id,
-                "input_type": input_type,
                 "embedding_count": len(vectors),
-                "embedding_dimensions": NEMOTRON_EMBEDDING_DIMENSIONS,
+                "embedding_dimensions": EMBEDDING_DIMENSIONS,
                 "duration_ms": round(duration_seconds * 1000, 2),
             },
         )
