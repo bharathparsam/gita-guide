@@ -1,37 +1,22 @@
 # Gita Guide
 
-> A decision-first, source-grounded AI companion for reflective guidance from the Bhagavad Gita.
+Gita Guide turns messages about emotions, situations, and decisions into practical reflections grounded in Bhagavad Gita passages. The guest chat returns “What Krishna said,” “How to overcome,” and a supporting verse/sloka. Classification, retrieval, generation, safety, and answer validation run as separate stages.
 
-Gita Guide turns a human message such as _“I had an argument with my wife and I feel lost”_ into concise, practical guidance that is traceable to specific passages. It does not ask one language model to improvise wisdom and grade its own work. Classification, retrieval, generation, safety, and answer validation are separate stages with explicit contracts and fail-closed boundaries.
-
-The result is a guest-first chat experience that feels gentle on the surface and behaves like a carefully engineered retrieval system underneath.
-
-## Why this project is different
-
-Most RAG demos stop after vector search and generation. Gita Guide treats those as only two steps in a larger evidence pipeline:
-
-- **Decision-first understanding.** JEV converts an open-ended message into typed situation, emotion, root-conflict, and Gita-trait decisions with confidence. Narrow deterministic intent expansions also protect short reflective questions from a single uncertain scope decision.
-- **A provenance-checked local corpus.** The repository ships verse-aware chunks and a precomputed embedding matrix; runtime search does not depend on a hosted vector database.
-- **Evidence must earn its way into the prompt.** Dense retrieval, curated anchors, MMR diversity, source filters, and an independent JEV relevance decision all run before generation.
-- **The generator is not the judge.** DeepSeek writes the response; JEV independently checks faithfulness, citation coverage, helpfulness, and user agency.
-- **Safety surrounds generation.** Local checks and NVIDIA content-safety rails run at the input and output boundaries.
-- **Conversation memory preserves emotional movement.** A bounded rolling summary and recent turns let the guide recognize transitions such as “I was sad; now I feel hopeful” without storing a user account or durable chat history.
-- **Failure is a product state.** Weak evidence is rejected instead of stretched. The web app can disclose and serve a curated offline reflection rather than returning invented guidance.
-- **Every request is diagnosable.** Request IDs correlate structured logs, provider calls, cache events, audit records, and LangSmith traces without putting raw messages in ordinary logs.
+The interface also offers curated offline reflections, trait browsing, and read-aloud playback. Offline reflections are identified separately from live generated guidance.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     U[Guest message + bounded session context] --> W[Next.js server proxy]
-    W --> S[Local + NVIDIA input safety]
+    W --> S[Local + JEV input safety]
     S --> C[JEV typed classification]
     C --> Q[Versioned query expansion]
     Q --> R[Local cosine retrieval]
     R --> M[Source filters + MMR + curated anchors]
     M --> V[JEV passage relevance gate]
     V -->|approved evidence only| G[DeepSeek V4.1 Flash]
-    G --> O[NVIDIA output safety]
+    G --> O[JEV output safety]
     G --> A[JEV answer-quality gate]
     O --> P[Grounded response]
     A --> P
@@ -46,9 +31,9 @@ flowchart TD
 
 The Python API remains stateless. The browser sends a bounded conversation summary and recent complete turns with each request, then replaces its in-memory context with the server’s returned state. Refreshing the page clears the conversation.
 
-## Our custom RAG pipeline
+## Grounded guidance pipeline
 
-Gita Guide does not delegate retrieval to a generic vector-database wrapper. Its RAG pipeline is built specifically around scripture provenance, verse boundaries, speaker attribution, and the difference between finding a semantically similar passage and finding one that can safely ground advice.
+The pipeline preserves scripture provenance, verse boundaries, and speaker attribution. Local checks and JEV input safety run before JEV classifies scope, situation, emotion, inner conflict, and Gita trait. JEV returns a typed allow/block/escalate decision; uncertain or malformed decisions and provider failures stop the request. An allow decision requires at least 0.80 confidence.
 
 ### 1. Build a verifiable corpus
 
@@ -56,7 +41,7 @@ The ingestion pipeline reads the source edition recorded in `data/sources.json`,
 
 The processed corpus contains 1,860 chunks covering all 700 verses: 653 translation chunks and 1,207 commentary chunks. Translation and commentary remain explicitly separated so commentary cannot accidentally be presented as Krishna’s direct speech.
 
-Passage embeddings are generated offline with `nvidia/nemotron-3-embed-1b`, normalized, checksummed, and committed as a 2,048-dimensional NumPy matrix. At startup the retriever verifies the corpus checksum, vector checksum, row count, dimensionality, and normalization before serving traffic.
+Passage embeddings are generated offline with `openai/text-embedding-3-small` through OpenRouter, normalized, checksummed, and committed as a 1,536-dimensional NumPy matrix. When initialized, the retriever verifies the corpus checksum, vector checksum, row count, dimensionality, and normalization before using the vectors.
 
 ### 2. Understand before searching
 
@@ -72,7 +57,7 @@ Low-confidence fields are omitted instead of contaminating the query. This is im
 
 ### 3. Retrieve locally, then diversify
 
-At runtime NVIDIA produces only the query embedding. Cosine similarity against the bundled matrix runs locally with NumPy, removing a vector-database network hop and keeping the exact ranking implementation under test.
+At runtime the OpenAI embedding model produces query embeddings through OpenRouter’s `/api/v1/embeddings` endpoint. All model inference uses `OPENROUTER_API_KEY`; there are no direct NVIDIA API calls. Cosine similarity against the bundled matrix runs locally with NumPy, removing a vector-database network hop and keeping the exact ranking implementation under test.
 
 The pipeline then:
 
@@ -97,13 +82,17 @@ Only candidates above the configured relevance threshold survive. At most three 
 
 DeepSeek receives the user context, typed classification, and only the approved passages. It must use supplied citation labels, follow a stable two-section response format, and avoid diagnosis, coercion, shame, fabricated verses, or claims of divine authority.
 
-After generation, deterministic citation checks, NVIDIA output safety, and JEV answer validation run before the response reaches the user. A helpfulness-only failure can receive a bounded repair; grounding or safety failures are never papered over with another unconstrained draft.
+After deterministic format and citation checks, JEV output safety and JEV answer validation run concurrently. JEV checks faithfulness, citation coverage, helpfulness, and user agency. Deterministic or semantic failures can receive bounded repair attempts; every repaired draft is checked again, and output-safety rejection stops generation. Unresolved failures return structured errors. A helpfulness-only failure can trigger a disclosed curated reflection in the web proxy.
+
+A single explicit verse request has a dedicated path that returns verified corpus text without a generative draft.
 
 ### 6. Cache decisions without hiding invalidation
 
 Redis cache identities include the corpus checksum, embedding model, taxonomy, prompt versions, thresholds, filters, and reranking settings. Changing anything that could change a decision creates a new cache generation automatically. Retrieval values store approved chunk IDs and scores rather than user queries or verse text; the application rehydrates content from the verified local corpus.
 
-This custom approach is intentionally small and inspectable. For 1,860 chunks, local cosine search is simpler, cheaper, and more deterministic than operating a remote vector database—and the independent evidence gate is more valuable than adding retrieval infrastructure.
+Upstash Redis also coordinates idempotency and guest rate limiting across serverless instances. Conversation history is not stored in Redis.
+
+Structured logs, Prometheus metrics, JSONL audit events, and optional LangSmith traces provide request-level diagnostics. LangSmith is an observability service; its traces can contain user content and require appropriate privacy and retention settings.
 
 Key implementation entry points:
 
@@ -115,53 +104,6 @@ Key implementation entry points:
 - `app/services/retrieval_service.py` — filters, cache identity, and orchestration;
 - `app/services/generation_service.py` — closed-context generation and answer gates.
 
-## Why these technologies
-
-### JEV: decisions, not prose
-
-[JEV](https://openrouter.ai/typesafe/jev-1.13) is used where the system needs a constrained decision rather than creative text:
-
-1. classify scope, situation, emotion, inner conflict, and fine-grained trait;
-2. decide whether each retrieved passage is genuinely relevant and groundable;
-3. evaluate the final answer for faithfulness, citation coverage, helpfulness, and agency.
-
-This separation matters. A fluent generator can rationalize a weak retrieval result. JEV gives the application typed probabilities and explicit acceptance thresholds, so uncertainty becomes code—not an adjective hidden in model prose.
-
-### DeepSeek V4.1 Flash: focused text generation
-
-`deepseek/deepseek-v4.1-flash` is the default generator through OpenRouter. It is used for what it is good at: turning a small set of approved passages into a clear, empathetic, text-to-text response under a strict format.
-
-It is intentionally _not_ trusted to choose its own evidence or approve its own answer. The model sits between independent retrieval and validation gates, can receive a bounded repair instruction, and can be replaced through one environment variable. Model changes belong behind the evaluation suite, not inside product assumptions.
-
-### Redis: serverless coordination, not conversation storage
-
-Vercel instances are ephemeral and horizontally scaled. Upstash Redis supplies the shared state that must survive individual function instances:
-
-- HMAC-keyed classification and validated-retrieval caches;
-- atomic idempotency claims for repeated requests;
-- guest rate limiting at the Next.js boundary.
-
-Raw user text is not used as a Redis key. Retrieval cache values contain approved chunk identifiers and scores, then rehydrate verse text from the checked local corpus. Conversation history is deliberately not persisted in Redis.
-
-### LangSmith: see the system, not just the final sentence
-
-LangSmith captures the LangChain execution tree: safety, classification, retrieval, each generation attempt, repairs, and final validation. Combined with the application request ID, this makes latency and quality failures explainable across provider boundaries.
-
-LangSmith is observability—not the authoritative audit store. Tracing should be enabled only under an appropriate privacy and retention policy because model traces can contain user content.
-
-## The request lifecycle
-
-1. Validate input length and normalize the current message.
-2. Run deterministic local safety rules and the NVIDIA input rail.
-3. Ask JEV for typed classification decisions.
-4. Build a retrieval query using only confident fields plus versioned Gita vocabulary.
-5. Embed the query with NVIDIA Nemotron and search 1,860 local corpus chunks.
-6. Filter to approved source translations spoken by Krishna, inject curated candidates, and apply maximal marginal relevance.
-7. Ask JEV to accept or reject up to five candidate passages.
-8. Give at most three approved passages to DeepSeek.
-9. Run output safety and final JEV quality validation concurrently.
-10. Return cited guidance and the next bounded conversation-memory state—or fail closed.
-
 ## Technology stack
 
 | Layer | Technology | Responsibility |
@@ -169,11 +111,11 @@ LangSmith is observability—not the authoritative audit store. Tracing should b
 | Web | Next.js 16, React 19, TypeScript | Guest chat, in-page memory, server-side proxy |
 | API | FastAPI, Pydantic | Typed ingress, lifecycle, error contracts |
 | Orchestration | LangChain | Named, testable pipeline stages |
-| Decisions | JEV via OpenRouter | Classification and independent quality gates |
+| Decisions and safety | JEV via OpenRouter | Input/output safety, classification, and independent quality gates |
 | Generation | DeepSeek V4.1 Flash via OpenRouter | Grounded response composition |
-| Safety and embeddings | NVIDIA Nemotron | Input/output safety and query embeddings |
+| Embeddings | OpenAI text-embedding-3-small via OpenRouter | Query and corpus embeddings |
 | Retrieval | NumPy cosine search + MMR | Local search over bundled vectors |
-| Shared state | Upstash Redis | Cache, idempotency, guest rate limits |
+| Shared state | In-memory locally; Redis/Upstash in production | Cache, idempotency; Upstash guest rate limits |
 | Observability | JSON logs, Prometheus, LangSmith | Correlated operations and model traces |
 | Hosting | Vercel | Two projects from one repository |
 
@@ -182,20 +124,42 @@ LangSmith is observability—not the authoritative audit store. Tracing should b
 ```text
 .
 ├── app/
-│   ├── api/                    # FastAPI routes, middleware, lifecycle
-│   ├── classifiers/            # JEV contracts and Gita taxonomy
-│   ├── guardrails/             # Local and NVIDIA safety boundaries
-│   ├── retrieval/              # Local vector search and JEV passage validation
-│   ├── services/               # Classification, retrieval, generation, memory
-│   └── observability/          # Logs, metrics, audit events
+│   ├── api/
+│   │   ├── application.py       # App creation and lifecycle
+│   │   ├── dependencies.py      # Authentication and service access
+│   │   ├── errors.py            # Shared HTTP errors and handlers
+│   │   └── routes/              # Health, classification, guidance, conversation
+│   ├── bootstrap.py             # Provider wiring and managed service construction
+│   ├── cli.py                   # Interactive command-line entrypoint
+│   ├── classifiers/             # JEV contracts and Gita taxonomy
+│   ├── generation/              # Prompts, parsing, repair policy, exceptions
+│   ├── guardrails/              # Local rules and JEV input/output safety
+│   ├── retrieval/               # Local vector search and passage validation
+│   ├── services/                # Pipeline orchestration and service protocol
+│   ├── cache/                   # Decision caching, idempotency, single-flight
+│   ├── reliability/             # Provider HTTP and resilience helpers
+│   ├── models/                  # Typed pipeline contracts
+│   └── observability/           # Logs, metrics, audit events
 ├── data/
-│   ├── processed/              # Verse chunks, checksummed vectors, metadata
-│   └── sources.json            # Source provenance and checksum
-├── evals/                      # Classification, retrieval, answer, adversarial gates
-├── tests/                      # Deterministic backend contract tests
-├── web/                        # Next.js guest application
-├── index.py                    # Vercel FastAPI entrypoint
-└── vercel.json                 # Backend function bundle and duration
+│   ├── processed/               # Verse chunks, checksummed vectors, metadata
+│   └── sources.json             # Source provenance and checksum
+├── evals/                       # Live model evaluations and release gates
+├── scripts/                     # Corpus preparation and operational checks
+├── tests/                       # Backend tests grouped by subsystem
+│   ├── api/
+│   ├── classification/
+│   ├── evaluation/
+│   ├── generation/
+│   ├── infrastructure/
+│   ├── retrieval/
+│   └── safety/
+├── web/
+│   ├── app/                     # Next.js pages and server API route
+│   ├── components/chat/         # Reflection cards, offline browser, read-aloud UI
+│   ├── hooks/                   # Speech playback lifecycle
+│   └── lib/                     # Client helpers and server-only proxy helpers
+├── index.py                     # Vercel FastAPI entrypoint
+└── vercel.json                  # Backend function bundle and duration
 ```
 
 ## Run locally
@@ -205,7 +169,6 @@ LangSmith is observability—not the authoritative audit store. Tracing should b
 - Python 3.10+
 - Node.js 20+
 - OpenRouter API key with JEV and DeepSeek access
-- NVIDIA API key
 - Optional for local development: Upstash and LangSmith
 
 ### 1. Start the API
@@ -217,8 +180,8 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-The checked-in template already uses safe local defaults. Add real
-`OPENROUTER_API_KEY` and `NVIDIA_API_KEY` values. Keep LangSmith tracing disabled
+The checked-in template already uses local defaults. Add your
+`OPENROUTER_API_KEY`. Keep LangSmith tracing disabled
 unless `LANGSMITH_API_KEY` contains a valid key, and make sure the frontend uses
 the same `APP_API_KEY` value.
 
@@ -246,9 +209,11 @@ For local use, set `BACKEND_API_URL=http://127.0.0.1:8000` and use the same `APP
 
 Open [http://localhost:3000](http://localhost:3000).
 
+For the interactive command-line guide, run `python -m app.cli` from the repository root.
+
 ## Deploy to Vercel
 
-This repository is intentionally deployed as **two Vercel projects from the same Git repository**. Vercel documents this as the standard monorepo model: one project per root directory.
+Deploy **two Vercel projects from the same Git repository**, with separate root directories:
 
 | Vercel project | Root directory | Environment template |
 | --- | --- | --- |
@@ -268,7 +233,6 @@ This repository is intentionally deployed as **two Vercel projects from the same
 
 ```dotenv
 APP_ENVIRONMENT=production
-NVIDIA_GUARDRAIL_REQUIRED=true
 CACHE_BACKEND=upstash
 AUDIT_LOG_PATH=/tmp/gita-guide/phase1.jsonl
 LANGSMITH_TRACING=true
@@ -307,9 +271,13 @@ curl -i https://YOUR_API_HOST/v1/guidance \
   --data '{"message":"I am anxious about an outcome I cannot control.","conversation":{}}'
 ```
 
-Keep `GUIDANCE_RELEASE_APPROVED=false` until the full evaluation manifest is reviewed. The current guest deployment uses the explicit private-beta gate.
+Keep `GUIDANCE_RELEASE_APPROVED=false` until the full evaluation manifest is reviewed. To enable guidance before release approval, explicitly set `GUIDANCE_API_ENABLED=true` and `GUIDANCE_PRIVATE_BETA_ENABLED=true` with `APP_API_KEY` configured.
 
 ## Environment design
+
+All inference routes through OpenRouter: JEV safety/classification/validation, OpenAI embeddings, and DeepSeek generation/summaries. The model settings are `OPENROUTER_MODEL`, `OPENROUTER_EMBEDDING_MODEL`, and `OPENROUTER_GENERATION_MODEL`. Old `NVIDIA_*` settings are unused. Inference URL overrides must point to `https://openrouter.ai/api/v1`.
+
+The embedding default is `openai/text-embedding-3-small`, matching the bundled vectors. A different embedding model requires a matching corpus embedding rebuild with `python -m scripts.embed_gita_chunks`; model mismatches fail closed. NVIDIA’s previous free model returned HTTP 410 during migration, and NVIDIA’s free endpoints prohibit personal/confidential inputs, so they are not used for this reflective chat. See the [OpenRouter embeddings API](https://openrouter.ai/docs/api/reference/embeddings) for the request contract.
 
 Only deployment-critical values remain in the templates. Timeouts, thresholds, retrieval sizes, cache TTLs, and conversation-memory limits have validated application defaults and should not be copied into every environment unless an evaluated change requires an override.
 
@@ -342,7 +310,8 @@ Additional endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health/live` | Process liveness |
-| `GET` | `/health/ready` | Dependency readiness |
+| `GET` | `/health/ready` | Service initialization status |
+| `GET` | `/health/diagnostics` | Startup failure details, API-key protected |
 | `POST` | `/v1/classifications` | Typed JEV classification |
 | `POST` | `/v1/guidance` | Full grounded pipeline |
 | `POST` | `/v1/conversations/summarize` | Bounded memory compaction |
@@ -350,7 +319,7 @@ Additional endpoints:
 
 ## Quality gates
 
-Deterministic checks:
+Install test dependencies with `python -m pip install -r requirements-dev.txt`, then run the deterministic checks:
 
 ```bash
 PYTHONPATH=. .venv/bin/python -m pytest -q
@@ -376,7 +345,3 @@ The evaluation data includes ambiguity, abstention, prompt-injection, emotional-
 - The Vercel-compatible JSONL audit path uses ephemeral `/tmp`; it is a private-beta compatibility measure, not durable compliance storage.
 - Hosted provider availability and rate limits remain external dependencies.
 - The bundled source edition and derived corpus have recorded provenance in `data/sources.json`. Confirm redistribution rights before publicly distributing source or derived text.
-
----
-
-Gita Guide is designed around a simple principle: **a compassionate answer should still be an auditable answer.**
