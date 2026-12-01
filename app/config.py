@@ -43,7 +43,7 @@ class Settings:
     openrouter_generation_url: str = OPENROUTER_BASE_URL
     openrouter_generation_model: str = "deepseek/deepseek-v4.1-flash"
     openrouter_generation_temperature: float = 0.2
-    openrouter_generation_max_tokens: int = 320
+    openrouter_generation_max_tokens: int = 640
     openrouter_generation_timeout_seconds: float = 45.0
     generation_max_attempts: int = 3
     answer_validation_threshold: float = 0.75
@@ -156,7 +156,7 @@ def get_settings() -> Settings:
     generation_temperature = float(
         os.getenv("OPENROUTER_GENERATION_TEMPERATURE", "0.2")
     )
-    generation_max_tokens = int(os.getenv("OPENROUTER_GENERATION_MAX_TOKENS", "320"))
+    generation_max_tokens = int(os.getenv("OPENROUTER_GENERATION_MAX_TOKENS", "640"))
     generation_timeout = float(os.getenv("OPENROUTER_GENERATION_TIMEOUT_SECONDS", "45"))
     generation_max_attempts = int(os.getenv("GENERATION_MAX_ATTEMPTS", "3"))
     answer_validation_threshold = float(

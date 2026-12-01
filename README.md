@@ -84,6 +84,8 @@ DeepSeek receives the user context, typed classification, and only the approved 
 
 After deterministic format and citation checks, JEV output safety and JEV answer validation run concurrently. JEV checks faithfulness, citation coverage, helpfulness, and user agency. Deterministic or semantic failures can receive bounded repair attempts; every repaired draft is checked again, and output-safety rejection stops generation. Unresolved failures return structured errors. A helpfulness-only failure can trigger a disclosed curated reflection in the web proxy.
 
+Live answers use ASD-STE100 clarity principles: simple words, active voice, one main idea per sentence, and short sentences (up to 25 words for descriptions and 20 for actions). The guide keeps suggestions optional; it does not claim formal STE compliance. “How to overcome” starts with a relevant situation, acknowledges the difficulty, and explains one connected response sequence. Examples use explicit hypothetical wording when the user has not supplied details. The answer target is at most 200 words, with a default generation budget of 640 tokens. See [ASD-STE100 Issue 9](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf).
+
 A single explicit verse request has a dedicated path that returns verified corpus text without a generative draft.
 
 ### 6. Cache decisions without hiding invalidation

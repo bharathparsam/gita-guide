@@ -19,7 +19,7 @@ from app.reliability import (
     raise_for_provider_status,
 )
 
-ANSWER_VALIDATION_PROMPT_VERSION = "jev-answer-validation-v4"
+ANSWER_VALIDATION_PROMPT_VERSION = "jev-answer-validation-v5-situated"
 logger = get_logger("jev_answer_validator")
 
 
@@ -134,7 +134,9 @@ class JevAnswerValidator:
                     "type": "noul",
                     "instructions": (
                         "Are all claims presented as Bhagavad Gita teachings directly supported "
-                        "by the supplied evidence, without invented teachings or stretched meaning?"
+                        "by the supplied evidence, without invented teachings or stretched meaning? "
+                        "Simplification must preserve the scope: freedom from sinful reactions "
+                        "does not mean no bad outcome can occur. Reject that broader promise."
                     ),
                     "criteria": {
                         "true": "Every scriptural interpretation is entailed by the evidence.",
@@ -163,16 +165,24 @@ class JevAnswerValidator:
                         "contemplative techniques that do not answer the user's central concern. For a "
                         "complex dilemma, a bounded step that clarifies constraints, opens a needed "
                         "conversation, or tests one reversible option can be helpful without pretending "
-                        "to solve the whole problem."
+                        "to solve the whole problem. The practical paragraph should start with a "
+                        "recognizable situation, acknowledge its difficulty, and explain one "
+                        "connected optional response sequence. If the user gave few details, "
+                        "a clearly hypothetical example is acceptable. Reject invented personal "
+                        "facts or options (for example, turning one job offer versus staying into "
+                        "two job offers), assumptions that an employer permits a trial period, "
+                        "sentimental reassurance, or an isolated pause/count that never "
+                        "returns to handling the concern. Prefer short sentences and familiar "
+                        "words; do not penalize accurate simplification of scriptural terms."
                     ),
                     "criteria": {
                         "true": (
-                            "The response offers one or two concrete, situation-specific, low-risk actions "
+                            "The response offers a concrete situation and one manageable sequence of low-risk actions "
                             "that plausibly apply the evidence, address the central concern rather than "
                             "a side issue, and can be tried now."
                         ),
                         "false": (
-                            "The response is generic, merely restates evidence, is non-actionable, or "
+                            "The response is generic, invents personal facts, offers only an isolated pause, merely restates evidence, is non-actionable, or "
                             "substitutes an unrequested specialized practice for conduct guidance."
                         ),
                     },
